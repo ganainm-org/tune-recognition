@@ -1,0 +1,29 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# downloaded third-party corpora (O'Neill's ABC): local only, credit the transcribers, do not redistribute
+corpora/
+
+# real data and everything derived from it: never committed (README, data licence and working agreement)
+session_data/
+datasets/
+data/
+output.csv
+output_historical.csv
+similar.csv
+similar_historical.csv
+*.npz
+*.db
+.idea/
+
+# TLS keys and certificates (python -m tunes.selfcert writes them to data/tls/)
+*.pem
+*.key

@@ -1,0 +1,24 @@
+% Three invented tunes for trying the tools. They are not taken from any collection.
+X:1
+T:Test Reel One
+M:4/4
+L:1/8
+K:D
+|:DEFG ABcd|edcB A2 AF|DEFG ABcd|edcA d4:|
+|:fedf gfed|cABc d2 dc|fedf gfed|cAGB A4:|
+
+X:2
+T:Test Jig Two
+M:6/8
+L:1/8
+K:G
+|:GAB dBG|AGE GED|GAB dBG|AGF G3:|
+|:dgg gdg|dgg gab|aga bag|fed edc:|
+
+X:3
+T:Test Hornpipe Three
+M:4/4
+L:1/8
+K:A
+|:A2 cA eAcA|fecA B2 GB|A2 cA eAcA|fecB A4:|
+|:cdec BAGB|A2 ce a2 ge|fgaf edcB|A2 cB A4:|
