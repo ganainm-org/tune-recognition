@@ -533,11 +533,11 @@ def _starts_ending(groups: list[_Group], i: int) -> bool:
 
 def _section(groups: list[_Group], start: int) -> tuple[int, int]:
     """
-    For the repeated section that begins at ``groups[start]``,
+    For the repeated section that begins at ``groups[start]`` provides
     the index of the first group after it and the number of passes.
 
     A section ends at the next ``|:``, at a bare ``:|``, at the end of its last ending,
-    or (if it has no ``|:`` of its own) at a double bar. What is ambiguous is read the most likely way.
+    or (if it has no ``|:`` of its own) at a double bar.
     """
     first = groups[start].opening
     explicit = first is not None and first.repeat_start
@@ -600,27 +600,27 @@ def _play_order(groups: list[_Group]) -> list[int]:
     """
     out: list[int] = []
     i = start = 0
-    pass_no = 1
+    pass_n = 1
     skipped = (
         False  # the previous group was skipped (an ending that is not for this pass)
     )
     section_end, passes = _section(groups, 0) if groups else (0, 1)
     while True:
         if i == section_end:
-            if pass_no < passes:
-                i, pass_no, skipped = start, pass_no + 1, False
+            if pass_n < passes:
+                i, pass_n, skipped = start, pass_n + 1, False
                 continue
             if i == len(groups):
                 break
-            start, pass_no = i, 1
+            start, pass_n = i, 1
             section_end, passes = _section(groups, i)
         line = groups[i].opening
         if line is not None:
             # a :| ends the pass, unless we got here by skipping the ending it closes (:|[2 on a pass that does not play ending 1)
-            if line.repeat_end and i != start and pass_no < passes and not skipped:
-                i, pass_no, skipped = start, pass_no + 1, False
+            if line.repeat_end and i != start and pass_n < passes and not skipped:
+                i, pass_n, skipped = start, pass_n + 1, False
                 continue
-            if line.endings is not None and pass_no not in line.endings:
+            if line.endings is not None and pass_n not in line.endings:
                 i += 1  # not this pass: on to the next ending or the end of the section
                 while i < section_end and not _starts_ending(groups, i):
                     i += 1
