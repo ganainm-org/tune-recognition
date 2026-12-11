@@ -57,6 +57,24 @@ class BookTests(unittest.TestCase):
         self.assertNotIn("X:2", first)
         self.assertEqual(abcbook.split_tunes("no tune here\nT:x"), [])
 
+    def test_a_tune_lasts_until_the_next_x_line_even_across_empty_lines(self):
+        text = "X:1\nT:A\nK:G\nabc|\n\ncd|\n\nsome words\nX:2\nT:B\nK:D\ndef|\n"
+        first, second = abcbook.split_tunes(text)
+        self.assertIn("cd|", first)
+        self.assertIn("some words", first)
+        self.assertTrue(second.startswith("X:2"))
+        crlf = "X:1\r\nK:G\r\nabc|\r\n"
+        self.assertEqual(abcbook.split_tunes(crlf), [crlf])
+
+    def test_only_fields_and_directives_before_the_first_x_line_are_a_file_header(self):
+        text = (
+            "%abc-2.1\nM:4/4\nfree text\n%%MIDI program 22\nT:a title\nX:1\nK:G\nabc|\n"
+        )
+        self.assertEqual(
+            abcbook.split_tunes(text),
+            ["M:4/4\n%%MIDI program 22\nT:a title\nX:1\nK:G\nabc|\n"],
+        )
+
     def test_the_fields_of_the_file_header_apply_to_every_tune_but_the_tunes_own_win(
         self,
     ):

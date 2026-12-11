@@ -239,6 +239,44 @@ def random_text(rng: random.Random) -> str:
     return "".join(fragment(rng) for _ in range(rng.randint(1, 40)))
 
 
+REPEAT_BAR_LINES = [
+    "|", "|", "|", "||", "|]", "[|", "|:", "|:", ":|", ":|", "::", ":||:", "|::", "::|",
+    "|1", "|2", "|3", ":|2", ":|1", "[1", "[2", "[3", "[1,3", "[2,4", "[1-3", ":|[2",
+    "|[1", "|[2", ":|]", "||:", ":|:", "|1,2",
+]  # fmt: skip
+REPEAT_BARS = ["A", "B", "c d", "e f g", "A B c", "z"]
+
+
+def random_repeats(rng: random.Random) -> str:
+    parts = [rng.choice(REPEAT_BAR_LINES)] if rng.random() < 0.5 else []
+    for _ in range(rng.randint(1, 9)):
+        parts.append(rng.choice(REPEAT_BARS))
+        if rng.random() < 0.12:
+            parts.append("\n")
+        parts.append(rng.choice(REPEAT_BAR_LINES))
+    return " ".join(parts)
+
+
+class RandomRepeatTests(unittest.TestCase):
+    """
+    Bar lines, colons and ending marks in any order: the repeats are worked out, and no written bar is lost.
+    """
+
+    N = 3000
+
+    def test_every_written_bar_is_played_at_least_once_and_at_most_eight_times(self):
+        rng = random.Random(20261211)
+        for _ in range(self.N):
+            text = random_repeats(rng)
+            with self.subTest(text=text):
+                written = parse_abc(text, "Gmajor", "4/4", expand_repeats=False)
+                self.assertEqual(written.source, list(range(len(written.source))))
+                played = parse_abc(text, "Gmajor", "4/4").source
+                self.assertEqual(set(played), set(written.source))
+                for index in set(played):
+                    self.assertLessEqual(played.count(index), 8)
+
+
 class RandomTextTests(unittest.TestCase):
     N = 3000
 

@@ -28,6 +28,7 @@ import math
 import re
 import sys
 from functools import lru_cache
+from typing import NamedTuple
 
 from .cls import (
     IntervalBar,
@@ -523,113 +524,114 @@ def abc_pitches(abc: str, mode: str = "Cmajor") -> list[int]:
     return phrase.pitches
 
 
-def _starts_ending(groups: list[_Group], i: int) -> bool:
-    return (
-        i < len(groups)
-        and groups[i].opening is not None
-        and groups[i].opening.endings is not None
-    )
-
-
-def _section(groups: list[_Group], start: int) -> tuple[int, int]:
+class _Ending(NamedTuple):
     """
-    For the repeated section that begins at ``groups[start]`` provides
-    the index of the first group after it and the number of passes.
-
-    A section ends at the next ``|:``, at a bare ``:|``, at the end of its last ending,
-    or (if it has no ``|:`` of its own) at a double bar.
+    A numbered ending of a repeated section: ``groups[first:stop]`` are played on the passes listed
+    (``|1``, ``[1,3``, ``[1-3``).
     """
-    first = groups[start].opening
-    explicit = first is not None and first.repeat_start
-    start_passes = first.starts + 1 if explicit else 0  # |:: repeats three times (4.8)
-    passes = 1
-    seen_end = False
-    endings: list[tuple[int, ...]] = []
-    after_last_ending: int | None = (
-        None  # the first plain bar line after the last ending began
-    )
-    end = len(groups)
-    for i in range(start, len(groups)):
-        line = groups[i].opening
-        if line is None:
-            continue
-        if i == start:
-            if line.endings is not None:
-                endings.append(line.endings)
-            continue
-        if line.repeat_start or (line.repeat_end and line.endings is None):
-            if (
-                line.repeat_end
-                and endings
-                and not groups[i].music
-                and _starts_ending(groups, i + 1)
-            ):
-                seen_end = True  # |1 B :| [2 C : the next ending after a space
-                passes = max(passes, 2, start_passes)
-                continue
-            if line.repeat_end and endings and seen_end and not line.repeat_start:
-                # a :| after the last ending: the section ends after the first bar of that ending and the :| closes a new one
-                end = after_last_ending if after_last_ending is not None else i
+
+    first: int
+    stop: int
+    passes: tuple[int, ...]
+
+
+class _Section(NamedTuple):
+    """
+    ``groups[start:stop]`` is played ``plays`` times; its body stops where its first numbered ending starts.
+    """
+
+    start: int
+    stop: int
+    plays: int
+    endings: tuple[_Ending, ...]
+
+
+def _ending_follows(groups: list[_Group], i: int) -> bool:
+    """
+    True if nothing but line breaks stand between the bar line that opens ``groups[i]`` and the next ending mark.
+
+    ``:|`` at the end of a line and ``[2`` at the start of the next are one bar line: ABC 2.1 4.9 allows ``:| [2``
+    with a space.
+    """
+    for k in range(i, len(groups) - 1):
+        if groups[k].music:
+            return False
+        if groups[k + 1].opening.endings:
+            return True
+    return False
+
+
+def _read_section(groups: list[_Group], start: int) -> _Section:
+    """
+    The repeated section that begins at ``groups[start]`` (ABC 2.1 4.8 to 4.10).
+
+    It is played as many times as its end repeats and its highest ending number ask for, the colons of its start
+    (``|::``, three times) count when an end repeat closes it. A ``|:`` that nothing closes is played once.
+    A numbered ending lasts until the next one starts or until a ``||``, ``|]``, ``[|`` or ``:|`` that no ending mark
+    follows. The section stops there, at the start of the next repeated section, and where the numbering starts
+    again at 1 (the ``|:`` of the next section was left out). Without a start mark of its own it also stops at
+    a double bar line - an end repeat that finds no start mark goes back to the latest double bar line or end of
+    a repeated section (4.8).
+    """
+    opening = groups[start].opening
+    has_start = opening is not None and opening.repeat_start
+    asked = opening.starts + 1 if has_start else 1
+    plays = 1
+    repeated = closed = False
+    endings: list[list] = []  # [first, stop, passes] of each ending
+    if opening is not None and opening.endings:  # a tune that starts with an ending mark
+        endings.append([start, len(groups), opening.endings])
+        repeated, plays = True, max(opening.endings)
+    stop = len(groups)
+    for i in range(start + 1, len(groups)):
+        bar = groups[i].opening
+        if bar.repeat_end:
+            repeated = closed = True
+            plays = max(plays, bar.ends + 1)
+        if bar.endings:
+            if 1 in bar.endings and any(max(ending[2]) > 1 for ending in endings):
+                stop = i
                 break
-            if line.repeat_end:
-                seen_end = True
-                passes = max(passes, line.ends + 1, start_passes)
-            end = i
+            if endings:
+                endings[-1][1] = i
+            endings.append([i, len(groups), bar.endings])
+            repeated, plays = True, max(plays, max(bar.endings))
+        elif bar.repeat_end:
+            if endings and _ending_follows(groups, i):
+                continue
+            stop = i
             break
-        if line.endings is not None:
-            if line.repeat_end:
-                seen_end = True
-                passes = max(passes, 2, start_passes)
-            endings.append(line.endings)
-            after_last_ending = None
-            continue
-        if line.double and (endings or not explicit):
-            end = i  # an ending ends at a double bar (4.10), with no |: a repeat restarts from the latest double bar (4.8)
+        elif bar.repeat_start or (bar.double and (endings or not has_start)):
+            stop = i
             break
-        if endings and after_last_ending is None:
-            after_last_ending = i
-    if endings:
-        passes = max(passes, max(n for numbers in endings for n in numbers))
-    return end, passes
+    for ending in endings:
+        ending[1] = min(ending[1], stop)
+    plays = max(plays, asked) if closed else plays
+    return _Section(
+        start,
+        stop,
+        plays if repeated else 1,
+        tuple(_Ending(*ending) for ending in endings),
+    )
 
 
 def _play_order(groups: list[_Group]) -> list[int]:
     """
-    The groups in the order they are played: each repeated section once per pass, and on each pass only the ending
-    whose numbers include that pass.
+    The indices of the groups in the order they are played: a repeated section as many times as it is repeated,
+    a numbered ending only on its own passes.
     """
-    out: list[int] = []
-    i = start = 0
-    pass_n = 1
-    skipped = (
-        False  # the previous group was skipped (an ending that is not for this pass)
-    )
-    section_end, passes = _section(groups, 0) if groups else (0, 1)
-    while True:
-        if i == section_end:
-            if pass_n < passes:
-                i, pass_n, skipped = start, pass_n + 1, False
-                continue
-            if i == len(groups):
-                break
-            start, pass_n = i, 1
-            section_end, passes = _section(groups, i)
-        line = groups[i].opening
-        if line is not None:
-            # a :| ends the pass, unless we got here by skipping the ending it closes (:|[2 on a pass that does not play ending 1)
-            if line.repeat_end and i != start and pass_n < passes and not skipped:
-                i, pass_n, skipped = start, pass_n + 1, False
-                continue
-            if line.endings is not None and pass_n not in line.endings:
-                i += 1  # not this pass: on to the next ending or the end of the section
-                while i < section_end and not _starts_ending(groups, i):
-                    i += 1
-                skipped = True
-                continue
-        out.append(i)
-        skipped = False
-        i += 1
-    return out
+    order: list[int] = []
+    start = 0
+    while start < len(groups):
+        section = _read_section(groups, start)
+        body_stop = section.endings[0].first if section.endings else section.stop
+        for pass_number in range(1, section.plays + 1):
+            order.extend(range(start, body_stop))
+            for ending in section.endings:
+                if pass_number in ending.passes:
+                    order.extend(range(ending.first, ending.stop))
+        start = section.stop
+    return order
 
 
 def _read_both(

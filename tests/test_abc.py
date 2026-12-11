@@ -548,6 +548,45 @@ class RepeatExpansionTests(unittest.TestCase):
     def test_music_after_the_endings_is_played_once(self):
         self.assertEqual(self.order("|:A|1 B:|2 C||D|E|"), [0, 1, 0, 2, 3, 4])
 
+    # ABC 2.1 4.8 to 4.10: what a repeated section and its endings are
+    def test_an_ending_lasts_until_a_double_bar_or_an_end_repeat_not_until_the_next_bar_line(
+        self,
+    ):
+        self.assertEqual(self.order("|:A|1 B|C :|2 D|E ||F|"), [0, 1, 2, 0, 3, 4, 5])
+
+    def test_the_next_ending_closes_the_one_before_it_even_without_an_end_repeat(self):
+        self.assertEqual(self.order("|:A|1 B|2 C||"), [0, 1, 0, 2])
+
+    def test_an_end_repeat_at_the_end_of_a_line_and_its_ending_mark_on_the_next_are_one_bar_line(
+        self,
+    ):
+        self.assertEqual(self.order("|:A|1 B:|\n[2 C|"), [0, 1, 0, 2])
+        self.assertEqual(self.order("|:A|1 B:| [2 C|"), [0, 1, 0, 2])
+
+    def test_a_start_mark_that_nothing_closes_is_played_once(self):
+        self.assertEqual(self.order("|:A B|C D|"), [0, 1])
+
+    def test_a_double_bar_inside_a_section_that_has_a_start_mark_does_not_end_it(self):
+        self.assertEqual(self.order("|:A||B:|"), [0, 1, 0, 1])
+
+    def test_an_end_repeat_after_the_last_ending_is_no_request_to_play_the_ending_again(
+        self,
+    ):
+        self.assertEqual(self.order("|:A|1 B:|2 C:|D|"), [0, 1, 0, 2, 3])
+        # an ending of two bars, closed by :|
+        self.assertEqual(self.order("|:A|1 B:|2 C|D :|E|"), [0, 1, 0, 2, 3, 4])
+        self.assertEqual(self.order("|:A|1 B|C :|2 D|E :|"), [0, 1, 2, 0, 3, 4])
+
+    def test_numbering_that_starts_again_at_1_is_the_next_section_whose_start_mark_was_left_out(
+        self,
+    ):
+        self.assertEqual(self.order("|:A|1 B:|2 C|1 D:|2 E|"), [0, 1, 0, 2, 3, 4])
+
+    def test_the_colons_of_a_start_count_when_an_end_repeat_closes_the_section(self):
+        self.assertEqual(self.order("|::A|1 B:|2 C:|3 D||"), [0, 1, 0, 2, 0, 3])
+        # ``|::`` and ``::|`` each mean three times: three, not four
+        self.assertEqual(self.order("|::A B|C D::|"), [0, 1, 0, 1, 0, 1])
+
     def test_written_out_equals_repeat_signs(self):
         self.assertEqual(parse("A B|c d|A B|c d|").bars, parse("|:A B|c d:|").bars)
         self.assertEqual(

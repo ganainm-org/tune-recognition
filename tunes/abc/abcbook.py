@@ -85,29 +85,36 @@ def _field(lines: list[str], name: str) -> str:
 _FIELD_LETTERS = "ABCDFGHIKLMmNOPQRrSsTUVWwXZ"  # the information fields of ABC 2.1
 
 
+def _is_header_line(line: str) -> bool:
+    """
+    An information field (``M:6/8``) or a stylesheet directive (``%%MIDI program 22``): what a file header consists of.
+    """
+    return line.startswith("%%") or (
+        len(line) > 1 and line[1] == ":" and line[0] in _FIELD_LETTERS
+    )
+
+
 def split_tunes(text: str) -> list[str]:
     """
-    The text of an ABC file cut into one string per tune, each starting at its ``X:`` line.
+    The text of an ABC file cut into one string per tune (ABC 2.1 2.2).
 
-    The information fields and ``%%`` directives of the file header (what stands before the first ``X:``)
-    are put in front of every tune, the standard says they apply to all of them.
+    A tune starts at its ``X:`` line (3.1.1) and lasts until the next one.  The standard ends a tune at an empty line,
+    but the collections this reads have empty lines inside tunes, and free text between them; the next ``X:`` is the
+    sure mark.
+
+    The information fields and ``%%`` directives of the file header (what stands before the first ``X:``) are put in
+    front of every tune: they set the defaults of all of them (2.2.2).
     """
-    lines = text.split("\n")
-    starts = [i for i, line in enumerate(lines) if line.startswith("X:")]
-    if not starts:
-        return []
-    header = [
-        line
-        for line in lines[: starts[0]]
-        if (len(line) > 1 and line[0] in _FIELD_LETTERS and line[1] == ":")
-        or line.startswith("%%")
-    ]
-    return [
-        "\n".join(
-            header + lines[start : starts[n + 1] if n + 1 < len(starts) else len(lines)]
-        )
-        for n, start in enumerate(starts)
-    ]
+    header: list[str] = []
+    tunes: list[list[str]] = []
+    for line in text.split("\n"):
+        if line.startswith("X:"):
+            tunes.append([])
+        if tunes:
+            tunes[-1].append(line)
+        elif _is_header_line(line):
+            header.append(line)
+    return ["\n".join(header + tune) for tune in tunes]
 
 
 def parse_book(text: str, collection: str = "", file: str = "") -> list[BookTune]:
