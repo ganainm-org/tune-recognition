@@ -60,7 +60,7 @@ The columns are the score in bits of evidence; the share of the phrase's interva
 
 ## From Python
 
-`tune-recognition` is `python -m tunes.recognise`, `tune-abcbook` is `python -m tunes.abcbook` and `tune-store` is
+`tune-recognition` is `python -m tunes.recognise`, `tune-abcbook` is `python -m tunes.abc.abcbook` and `tune-store` is
 `python -m tunes.store`.
 
 ```python
