@@ -5,7 +5,7 @@ The query is a few notes somebody plays, the answer is a ranked list of *tunes* 
 its settings agree). Nothing is compared with everything:
 
 1. **Reduce the query the way the store reduces a tune.**  The store keeps for every onset the interval to the previous
-   onset, a repeated pitch is not an onset, so a played repeat is merged (README §3, ``tunes.phrases.written_onsets``).
+   onset, a repeated pitch is not an onset, so a played repeat is merged.
    What is left is a sequence of semitone intervals: independent of the key the phrase is played in and of the octave.
 2. **Seeds.**  Every window of ``gram`` intervals of the query is looked up in the seed table of the index
    (``tunes.qindex``), a hit says "this setting has the same ``gram`` intervals at this position" and weighs what the
@@ -23,7 +23,7 @@ What the answer says about the *user's* notes is a string with one character per
 exact, ``n`` a semitone off, ``x`` wrong, ``g`` an extra note, ``.`` outside the match, ``=`` a repeat of the previous
 pitch.
 
-    python -m tunes.recognise build bars.npz tunes.csv index.npz --notice thesession
+    python -m tunes.recognise build bars.npz tunes.csv index.npz --notice notthingham
     python -m tunes.recognise aliases index.npz aliases.csv index_with_aliases.npz
     python -m tunes.recognise query index.npz 62 64 66 67 69 67 66 64
 """
@@ -38,8 +38,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .abc.abc import abc_pitches
 from .abc.abcbook import place_of
 from .align import NoteMoves, best_local, best_local_notes
+from .common.notes import pitches_from_names
 from .notices import NOTICES, check
 from .search.qindex import MAX_GRAM, QueryIndex, gram_keys
 from .store import BarStore
@@ -832,10 +834,25 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("info", help="what an index holds (counts only)")
     p.add_argument("index")
     p = sub.add_parser(
-        "query", help="ask an index: the pitches (MIDI note numbers) of a played phrase"
+        "query",
+        help="ask an index: the notes of a played phrase, as names (D E F# G), MIDI numbers (62 64 66) or ABC (--abc)",
     )
     p.add_argument("index")
-    p.add_argument("pitches", nargs="+", type=int)
+    p.add_argument(
+        "notes",
+        nargs="*",
+        help="note names (D, F#, Bb, c5: a name with no octave goes to the octave nearest "
+        "to the note before it) or MIDI numbers",
+    )
+    p.add_argument(
+        "--abc",
+        help="the phrase in ABC instead, e.g. --abc 'D2 E ^F G' (with --key: the key it is in)",
+    )
+    p.add_argument(
+        "--key",
+        default="Cmajor",
+        help="with --abc: the key of the phrase, e.g. Gmajor, Edorian",
+    )
     p.add_argument("--top", type=int, default=10)
     p.add_argument("--type", default=None, help="only settings of this tune type")
     args = parser.parse_args(argv)
@@ -901,9 +918,21 @@ def main(argv: list[str] | None = None) -> int:
                 f"  [{k}] {s['source'] or '(no label)'}: {len(set(index.tune_id[rows].tolist()))} tunes, {int(rows.sum())} settings, link: {'a file per setting' if '{place}' in s['link_template'] else 'yes' if s['link_template'] else 'no'}, notice: {'yes' if s['attribution'] else 'no'}"
             )
         return 0
+    if bool(args.notes) == bool(args.abc):
+        raise SystemExit(
+            "query: the notes as words (D E F# G) or --abc 'D2 E ^F G', one of them"
+        )
+    try:
+        pitches = (
+            abc_pitches(args.abc, args.key)
+            if args.abc
+            else pitches_from_names(args.notes)
+        )
+    except ValueError as error:  # a word that is no note, a key that is none
+        raise SystemExit(f"query: {error}") from None
     index = QueryIndex.load(args.index)
     result = Recogniser(index).recognise(
-        untimed_query(args.pitches), top=args.top, type_filter=args.type
+        untimed_query(pitches), top=args.top, type_filter=args.type
     )
     if not result.enough:
         print(f"{result.distinct} notes count, play at least {MIN_NOTES}")

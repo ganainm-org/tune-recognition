@@ -31,18 +31,18 @@ Python 3.13 or later.
 `examples/sample.abc` has three invented tunes.
 
 ```
-tune-abcbook examples/sample.abc --out build            # ABC -> build/tunes.csv
-tune-store convert build/tunes.csv build/bars.npz       # -> the bars
-tune-recognition build build/bars.npz build/tunes.csv index.npz --attribution "Invented sample tunes."
-tune-recognition info index.npz
+uv run tune-abcbook examples/sample.abc --out build            # ABC -> build/tunes.csv
+uv run tune-store convert build/tunes.csv build/bars.npz       # -> the bars
+uv run tune-recognition build build/bars.npz build/tunes.csv index.npz --attribution "Invented sample tunes."
+uv run tune-recognition info index.npz
 ```
 
 Then ask the index. Three ways to write the same phrase:
 
 ```
-tune-recognition query index.npz D E F# G A G F# E                      # note names
-tune-recognition query index.npz 62 64 66 67 69 67 66 64               # MIDI note numbers
-tune-recognition query index.npz --abc 'g a b a g f e d' --key Gmajor   # ABC, in its key
+uv run tune-recognition query index.npz D E F# G A G F# E                      # note names
+uv run tune-recognition query index.npz 62 64 66 67 69 67 66 64               # MIDI note numbers
+uv run tune-recognition query index.npz --abc 'g a b a g f e d' --key Gmajor   # ABC, in its key
 ```
 
 Output:
@@ -64,6 +64,7 @@ The columns are the score in bits of evidence; the share of the phrase's interva
 `python -m tunes.store`.
 
 ```python
+from tunes.abc.abc import abc_pitches
 from tunes.common.notes import pitches_from_names
 from tunes.search.qindex import QueryIndex
 from tunes.recognise import Recogniser, untimed_query

@@ -7,7 +7,14 @@ Pitches (G major, so F is F#): C=0 D=2 E=4 F=6 G=7 A=9 B=11, lowercase = +12.
 import itertools
 import unittest
 
-from tunes.abc.abc import _TOKEN_RE, NO_ONSET, IntervalBar, parse_abc, read_written
+from tunes.abc.abc import (
+    _TOKEN_RE,
+    NO_ONSET,
+    IntervalBar,
+    abc_pitches,
+    parse_abc,
+    read_written,
+)
 from tunes.common.modes import NATURAL, UnknownModeError, key_alterations
 
 
@@ -839,6 +846,39 @@ class StandardReadingTests(unittest.TestCase):
         ):
             with self.subTest(decorated):
                 self.assertEqual(self.bars(decorated), self.bars(plain))
+
+
+class PhrasePitchesTests(unittest.TestCase):
+    """``abc_pitches``: the notes of a typed phrase for a query, as MIDI numbers."""
+
+    def test_the_notes_in_the_order_they_are_written(self):
+        self.assertEqual(abc_pitches("D2 E ^F G"), [62, 64, 66, 67])
+        self.assertEqual(abc_pitches("c d e' C, D,,"), [72, 74, 88, 48, 38])
+
+    def test_the_key_gives_the_accidentals(self):
+        self.assertEqual(abc_pitches("F G", "Gmajor"), [66, 67])
+        self.assertEqual(abc_pitches("F =F G", "Gmajor"), [66, 65, 67])
+        self.assertEqual(abc_pitches("[K:D]c"), [73])
+
+    def test_a_note_shorter_than_a_slot_is_a_note(self):
+        # the grid of a bar would keep two of them
+        self.assertEqual(abc_pitches("D/ E/ F/ G/"), [62, 64, 65, 67])
+
+    def test_rests_lengths_bar_lines_and_repeats_do_not_matter(self):
+        self.assertEqual(abc_pitches("|:D3 z E2|F G:|"), [62, 64, 65, 67])
+        # a tie is one sounding note, but the query merges equal neighbours
+        self.assertEqual(abc_pitches("D-D E"), [62, 62, 64])
+        # a chord is its top note, a grace note is nothing
+        self.assertEqual(abc_pitches("[DF]2 A {c}B"), [65, 69, 71])
+
+    def test_a_chord_that_is_never_closed_loses_no_note(self):
+        self.assertEqual(abc_pitches("A [B c d"), [69, 71, 72, 74])
+
+    def test_nothing_is_a_phrase_of_no_notes_and_a_bad_key_is_refused(self):
+        self.assertEqual(abc_pitches(""), [])
+        self.assertEqual(abc_pitches("z2 | z"), [])
+        with self.assertRaises(UnknownModeError):
+            abc_pitches("D E", "Hmajor")
 
 
 if __name__ == "__main__":

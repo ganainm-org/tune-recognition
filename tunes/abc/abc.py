@@ -458,8 +458,10 @@ class _Converter:
         self.end_bar()
 
 
-def _convert(abc: str, mode: str, meter: str | None) -> _Converter:
-    converter = _Converter(mode, meter)
+def _convert(
+    abc: str, mode: str, meter: str | None, converter: _Converter | None = None
+) -> _Converter:
+    converter = converter or _Converter(mode, meter)
     for raw in abc.split("\n"):
         line = _COMMENT_RE.split(raw)[0].strip()
         if not line:
@@ -483,6 +485,42 @@ def _convert(abc: str, mode: str, meter: str | None) -> _Converter:
     if not converter.pickup:
         del converter.groups[0]
     return converter
+
+
+MIDDLE_C = (
+    60  # MIDI note number of ABC's ``C``; the pitches of the reader are semitones from it
+)
+
+
+class _Phrase(_Converter):
+    """
+    Reads a phrase for a query: every note in the order it is written, whatever its length
+    (the grid of a bar drops a note shorter than a slot).
+    """
+
+    def __init__(self, mode: str):
+        super().__init__(mode, None)
+        self.pitches: list[int] = []
+
+    def end_bar(self) -> None:
+        self.pitches.extend(
+            MIDDLE_C + event[1] for event in self.events if event[0] == "n"
+        )  # the reader counts from middle C
+        super().end_bar()
+
+
+def abc_pitches(abc: str, mode: str = "Cmajor") -> list[int]:
+    """
+    The notes of a phrase written in ABC, in order, as MIDI note numbers: ``D2 E ^F G`` is 62 64 66 67.
+
+    ``mode`` is the key the phrase is in (``Gmajor``: ``F`` is F sharp); a ``K:`` line or an inline ``[K:..]``
+    changes it.
+    Lengths, rests, ties, grace notes and repeat marks do not matter for the notes (a chord counts as its top note;
+    a repeat is not played twice). Raises ``UnknownModeError`` for a key that is not one.
+    """
+    phrase = _Phrase(mode)
+    _convert(abc, mode, None, phrase)
+    return phrase.pitches
 
 
 def _starts_ending(groups: list[_Group], i: int) -> bool:
@@ -678,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
 __all__ = [
     "read_written",
     "parse_abc",
+    "abc_pitches",
     "NO_ONSET",
     "main",
 ]

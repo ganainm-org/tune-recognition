@@ -12,7 +12,7 @@ from tests.helpers import melody
 from tunes import recognise, store
 from tunes.sim import corpus
 from tunes.search import qindex
-from tunes.abc import parse_abc
+from tunes.abc import abc_pitches, parse_abc
 from tunes.sim.perform import Noise, excerpt, pitches, untimed_performance
 from tunes.store import written_onsets
 
@@ -515,6 +515,64 @@ class RecogniseTests(unittest.TestCase):
                 (index.name_of(101), str(index.credit[0]), index.info["attribution"]),
                 ("Tune 1", "AB", "thanks"),
             )
+
+
+class QueryCommandTests(unittest.TestCase):
+    """``tune-recognition query INDEX ...``: the notes of a phrase typed as text."""
+
+    NAMES = "C C# D D# E F F# G G# A A# B".split()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        data, names, credits = build(tunes=30, seed=3)
+        cls.index_path = os.path.join(cls.tmp.name, "index.npz")
+        qindex.QueryIndex.from_store(data, names, credits, {"source": "test tunes"}).save(
+            cls.index_path
+        )
+        # the first three bars of "Tune 5"
+        cls.phrase = "|".join(melody(3000 + 5)[:3])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def ask(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(recognise.main(["query", self.index_path, *args]), 0)
+        return out.getvalue()
+
+    def test_a_phrase_in_abc_finds_its_tune(self):
+        top = self.ask("--abc", self.phrase, "--top", "3").splitlines()[0]
+        self.assertIn("Tune 5", top)
+
+    def test_the_same_phrase_as_names_or_as_numbers_gives_the_same_answer(self):
+        pitches = abc_pitches(self.phrase)
+        names = [self.NAMES[p % 12] + str(p // 12 - 1) for p in pitches]
+        by_abc = self.ask("--abc", self.phrase)
+        self.assertEqual(self.ask(*names), by_abc)
+        self.assertEqual(self.ask(*[str(p) for p in pitches]), by_abc)
+
+    def test_too_few_notes_are_said_so(self):
+        self.assertIn("play at least", self.ask("D", "E"))
+
+    def test_the_key_of_an_abc_phrase_counts(self):
+        in_g = self.ask("--abc", "F G A B c d e f", "--key", "Gmajor")
+        in_c = self.ask("--abc", "^F G A B c d e ^f")
+        self.assertEqual(in_g, in_c)
+
+    def test_a_query_needs_notes_or_abc_and_says_what_is_wrong_with_a_word(self):
+        for args, message in (
+            ((), "one of them"),
+            (("D", "--abc", "D E"), "one of them"),
+            (("D", "Hm"), "not a note"),
+            (("--abc", "D E", "--key", "Hmajor"), "Hmajor"),
+        ):
+            with self.subTest(args):
+                with self.assertRaises(SystemExit) as caught:
+                    recognise.main(["query", self.index_path, *args])
+                self.assertIn(message, str(caught.exception))
 
 
 if __name__ == "__main__":

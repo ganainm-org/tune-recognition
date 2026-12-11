@@ -1,8 +1,5 @@
 """
 Notes typed as text: ``D E F# G``, ``Bb3 c5``, or MIDI numbers (``62 64 66``) -> MIDI note numbers.
-
-This is what the command line takes (``python -m tunes.recognise query INDEX D E F# G``).
-A phrase written in ABC is read by :func:`tunes.abc.abc_pitches`.
 """
 
 from __future__ import annotations

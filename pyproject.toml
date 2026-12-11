@@ -7,9 +7,9 @@ name = "tune-recognition"
 version = "0.1.0"
 description = "Find a tune from a few notes: ABC reading, a searchable index of bars, and a classical phrase matcher. Numpy only, no data included."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
-    "numpy>=2.4.0",
+    "numpy>=2.4.1",
 ]
 keywords = ["abc notation", "smith-waterman", "folk music", "music information retrieval", "melody", "tune recognition", "irish music", "jig", "reel", "hornpipe", "waltz", "mazurka", "barndance"]
 classifiers = [
