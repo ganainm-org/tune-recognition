@@ -28,7 +28,7 @@ Source = "https://github.com/ganainm-org/tune-recognition"
 
 [project.scripts]
 tune-recognition = "tunes.recognise:main"
-tune-abcbook = "tunes.abcbook:main"
+tune-abcbook = "tunes.abc.abcbook:main"
 tune-store = "tunes.store:main"
 
 [tool.hatch.build.targets.wheel]
@@ -53,5 +53,5 @@ recursive = true
 [tool.flake8]
 max-line-length = 120
 
-[tool.black.main]
+[tool.black]
 line-length = 90
