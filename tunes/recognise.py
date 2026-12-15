@@ -89,16 +89,23 @@ P_MISSING_NOTE = 0.0125
 NOTE_REACH = 3  # semitones: how far a wrong note may be from the right one
 
 
+def clipped_counts(
+    values: np.ndarray, low: int, high: int, block: int = 1 << 20
+) -> np.ndarray:
+    """How often each value from ``low`` to ``high`` occurs, values beyond them counted at the ends: counts[0] is ``low``.
+    A block at a time: ``np.bincount`` of the whole array would first make a copy of it as 64-bit integers
+    (8 bytes per note, and as much again for the clipped one), which for the notes of a mapped index is the largest
+    allocation of the start."""
+    counts = np.zeros(high - low + 1, dtype=np.int64)
+    for start in range(0, len(values), block):
+        part = np.clip(values[start : start + block], low, high).astype(np.int64) - low
+        counts += np.bincount(part, minlength=len(counts))
+    return counts
+
+
 def interval_probs(intervals: np.ndarray) -> np.ndarray:
     """How common each clipped interval is in an index (index = interval + ``CLIP_INTERVAL``)."""
-    counts = (
-        np.bincount(
-            np.clip(intervals, -CLIP_INTERVAL, CLIP_INTERVAL).astype(np.int64)
-            + CLIP_INTERVAL,
-            minlength=2 * CLIP_INTERVAL + 1,
-        )
-        + 1.0
-    )
+    counts = clipped_counts(intervals, -CLIP_INTERVAL, CLIP_INTERVAL) + 1.0
     return counts / counts.sum()
 
 
@@ -296,10 +303,7 @@ class Recogniser:
             rhythm_fit,
         )
         counts = (
-            np.bincount(np.clip(index.duration, 1, 4).astype(np.int64), minlength=5)[1:5]
-            + 1.0
-            if index.n_notes
-            else np.ones(4)
+            clipped_counts(index.duration, 1, 4) + 1.0 if index.n_notes else np.ones(4)
         )
         self.duration_prior = counts / counts.sum()
         self.seeds = index.seeds(gram)

@@ -20,12 +20,31 @@ A query has to be reduced the same way (``tunes.recognise``).
 The seed table (gram -> where it occurs) is built from the notes when the index is loaded, it can change
 (gram length) without rebuilding the index.
 
+An index is one ``.npz`` file (compressed: loading inflates all of it into memory, and the seed table is built from it,
+with about as much again in temporary arrays: 542 MB at the peak for 8 million notes), or a **folder** of plain ``.npy``
+files that :meth:`QueryIndex.load` maps. So the same 8 million notes need about 65 MB of the process's own memory, and the seed
+table is in the folder, built once.  A folder holds
+
+    manifest.json        ``format`` ``tune-recognition index folder``, ``version``, ``gram`` (the seed table's), ``notes``,
+                         ``settings``, ``seeds`` (its length), ``mapped`` (the names of the arrays that are ``.npy`` files),
+                         ``files`` (for each file below its size in bytes, and the sha256 of ``rest.npz``)
+    rest.npz             the arrays of the ``.npz`` index that are not in ``mapped`` (and ``format``, ``format_version``, ``info``)
+    NAME.npy             each array in ``mapped``: the ``interval``, ``duration`` and ``bar`` arrays always, any other of 1 MB or more
+    seeds.keys.npy       the seed table (:class:`Seeds`) of ``gram`` intervals: ``keys``, ``row`` and ``pos``
+    seeds.row.npy
+    seeds.pos.npy
+
+``QueryIndex.load`` checks the sizes, the hash and the lengths and says what is wrong; the answers are the ones of the ``.npz``
+the folder was made from.  The service takes either; a request for a gram the folder does not hold builds it in memory.
+
     python -m tunes.recognise build bars.npz tunes.csv index.npz
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -34,6 +53,10 @@ from tunes.store import BarStore, written_onsets
 
 FORMAT = "tunes-qindex"
 FORMAT_VERSION = 1
+FOLDER_FORMAT = "tune-recognition index folder"
+FOLDER_VERSION = 1
+FOLDER_MANIFEST = "manifest.json"
+FOLDER_REST = "rest.npz"
 CLIP = 63  # intervals are hashed within +-63 semitones (beyond that is not a melody)
 BASE = 131  # > 2 * CLIP + 1, so the hash of a window is injective for windows of up to 8 values
 MAX_GRAM = 8
@@ -93,8 +116,89 @@ class Seeds:
         return int(len(self.keys))
 
 
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_folder(folder: str) -> tuple[dict[str, np.ndarray], dict, Seeds]:
+    """
+    The arrays, the info and the seed table of an index folder; the big arrays are mapped (read-only) from their files.
+    """
+    try:
+        with open(os.path.join(folder, FOLDER_MANIFEST)) as f:
+            manifest = json.load(f)
+    except FileNotFoundError:
+        raise ValueError(
+            f"{folder} is not an index folder: no {FOLDER_MANIFEST} (a folder is finished only when it has one)"
+        ) from None
+    if not isinstance(manifest, dict) or manifest.get("format") != FOLDER_FORMAT:
+        raise ValueError(f"{folder} is not an index folder")
+    if manifest.get("version") != FOLDER_VERSION:
+        raise ValueError(
+            f"{folder} is version {manifest.get('version')} of the folder format; this tool reads version {FOLDER_VERSION}"
+        )
+    files = manifest["files"]
+    for name, spec in files.items():  # a half-sent folder, or a mix of two
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            raise ValueError(f"{folder} has no {name}")
+        if os.path.getsize(path) != spec["bytes"]:
+            raise ValueError(
+                f"{name} in {folder} is {os.path.getsize(path)} bytes, the manifest says {spec['bytes']}"
+            )
+    rest_path = os.path.join(folder, FOLDER_REST)
+    if _sha256(rest_path) != files[FOLDER_REST]["sha256"]:
+        raise ValueError(
+            f"{FOLDER_REST} in {folder} is not the one the manifest was written for"
+        )
+
+    def mapped(name: str) -> np.ndarray:
+        return np.load(os.path.join(folder, name), mmap_mode="r", allow_pickle=False)
+
+    with np.load(rest_path, allow_pickle=False) as z:
+        if "format" not in z or str(z["format"]) != FORMAT:
+            raise ValueError(f"{rest_path} is not a {FORMAT} file")
+        if int(z["format_version"]) > FORMAT_VERSION:
+            raise ValueError(f"{folder} was written by a newer version of this tool")
+        info = json.loads(str(z["info"])) if "info" in z else {}
+        arrays = {
+            name: z[name]
+            for name in z.files
+            if name not in ("format", "format_version", "info")
+        }
+    for name in manifest["mapped"]:
+        arrays[name] = mapped(f"{name}.npy")
+    seeds = Seeds(
+        manifest["gram"],
+        *(mapped(f"seeds.{part}.npy") for part in ("keys", "row", "pos")),
+    )
+    for name in ("interval", "duration", "bar"):
+        if len(arrays[name]) != manifest["notes"]:
+            raise ValueError(
+                f"{name} in {folder} has {len(arrays[name])} notes, the manifest says {manifest['notes']}"
+            )
+    if not len(seeds.keys) == len(seeds.row) == len(seeds.pos) == manifest["seeds"]:
+        raise ValueError(
+            f"the seed table in {folder} is not {manifest['seeds']} long in all three files"
+        )
+    if len(arrays["setting_id"]) != manifest["settings"]:
+        raise ValueError(
+            f"{folder} has {len(arrays['setting_id'])} settings, the manifest says {manifest['settings']}"
+        )
+    return arrays, info, seeds
+
+
 class QueryIndex:
-    def __init__(self, arrays: dict[str, np.ndarray], info: dict | None = None):
+    def __init__(
+        self,
+        arrays: dict[str, np.ndarray],
+        info: dict | None = None,
+        seeds: dict[int, "Seeds"] | None = None,
+    ):
         missing = [name for name in (*_DTYPES, *_TEXTS, *_OTHER) if name not in arrays]
         if missing:
             raise ValueError(f"not a recognition index: missing {missing}")
@@ -162,7 +266,9 @@ class QueryIndex:
         self._aliases_of: dict[int, list[str]] = {}
         for t, alias in zip(self.a["alias_tune"], self.a["alias"]):
             self._aliases_of.setdefault(int(t), []).append(str(alias))
-        self._seeds: dict[int, Seeds] = {}
+        self._seeds: dict[int, Seeds] = dict(
+            seeds or {}
+        )  # made earlier (a folder holds one): not built again
 
     @property
     def n_settings(self) -> int:
@@ -440,6 +546,10 @@ class QueryIndex:
 
     @classmethod
     def load(cls, path: str) -> "QueryIndex":
+        """The index in an ``.npz`` file (read into memory) or in a folder (mapped, see the top of this file)."""
+        if os.path.isdir(path):
+            arrays, info, seeds = _read_folder(path)
+            return cls(arrays, info, {seeds.n: seeds})
         with np.load(path, allow_pickle=False) as z:
             if "format" not in z or str(z["format"]) != FORMAT:
                 raise ValueError(f"{path} is not a {FORMAT} file")

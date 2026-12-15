@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tune-recognition"
-version = "0.1.0"
+version = "0.1.1"
 description = "Find a tune from a few notes: ABC reading, a searchable index of bars, and a classical phrase matcher. Numpy only, no data included."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -49,6 +49,7 @@ dev = [
 ignore = [".venv", "venv", "build", "dist", "__pycache__"]
 files = ["tunes", "tests"]
 recursive = true
+max-line-length=120
 
 [tool.flake8]
 max-line-length = 120

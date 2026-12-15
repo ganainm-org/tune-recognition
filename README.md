@@ -85,6 +85,8 @@ The package contains no ABC from any collection and no index. Every index you bu
 `build` makes you say which: `--attribution TEXT` or `--notice NAME` (a notice for a collection known to `tunes.notices`) is part of the index and
 every result carries it. Read the terms of a collection before you share an index built from it.
 
+**An index on a small machine.** An index is an `.npz` or a **folder** of plain files (the format is at the top of `tunes/search/qindex.py`). The latter reduces memory consumption.
+
 ## Tests
 
 ```

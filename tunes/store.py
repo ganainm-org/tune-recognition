@@ -400,7 +400,10 @@ def convert_csv(input_file: str) -> tuple[BarStore, Counter]:
 
 
 def format_summary(s: dict) -> str:
-    lines = [
+    """
+    Provides output for the bars storage
+    """
+    lines = [  # pylint: C0301
         f"settings {s['settings']:,} (without bars: {s['settings_without_bars']:,}), tunes {s['tunes']:,}, bars {s['bars']:,}",
         f"bars per setting: min {s['bars_per_setting']['min']}, mean {s['bars_per_setting']['mean']:.1f}, max {s['bars_per_setting']['max']}",
         f"distinct bars {s['distinct_bars']:,} ({s['distinct_share']:.1%} of all bars)",
