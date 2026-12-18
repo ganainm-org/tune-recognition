@@ -177,9 +177,12 @@ def estimate_pulse(notes: list[Note]) -> float | None:
     The lower quartile of the times between starts that are neither ornaments nor pauses,
     in a reel most notes are eighths, the longer ones are two, three, four of them.
     """
-    pulse = float(np.quantile(notes, PULSE_QUANTILE))
+    times = [t for t in _times_to_next(notes)[:-1] if PULSE_FROM <= t <= PULSE_TO]
+    if len(times) < MIN_FOR_PULSE - 1:
+        return None
+    pulse = float(np.quantile(times, PULSE_QUANTILE))
     for _ in range(4):  # the lower quartile is pulled down by ornaments: follow the main beats
-        near = [t for t in notes if 0.75 * pulse <= t <= 1.5 * pulse]
+        near = [t for t in times if 0.75 * pulse <= t <= 1.5 * pulse]
         if len(near) < 3:
             break
         new = float(np.median(near))
